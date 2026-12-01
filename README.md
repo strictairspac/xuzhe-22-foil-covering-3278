@@ -17,6 +17,20 @@ MySQL EXPLAIN 比较按序覆盖、非覆盖及晚置等级三种索引。Python
 
 候选通过 FORCE INDEX 分别验证，计划行数为估计值。报告包含索引列数，生产采纳需另测写入开销。
 
+### 并发试跑与超时保护
+
+- 班组可并发提交多批试跑，登记照常写入、已登记批次随时可查，互不阻塞。
+- 全局最多 `MAX_CONCURRENT_RUNS`（默认 2）个批次同时在跑，各占一条数据库连接；
+  排队批次不占连接、不持锁。名额由数据库固定名额行（`run_slot_holders`）的行级锁
+  在认领事务内串行分配，加锁顺序统一为 slot → run，高并发下不死锁、不突破上限。
+- 每批开跑后最多试 `TRIAL_TIMEOUT_MS`（60 秒）。看门狗线程按 200ms 节拍巡检，
+  超时即在 `KILL_GRACE_MS`（10 秒）宽限期内对该连接执行 `KILL QUERY`，
+  工作线程的查询报错退出并立即腾出名额，其他批次不受影响。
+- 运行状态在 `queued / running / succeeded / failed` 之外新增 `timed_out`。
+  超时批次只落状态与原因、不写证据，因此不产出索引建议，导出接口对其返回 409。
+- worker 崩溃重启时先 `reconcile` 名额台账（清理对应批次已终结或租约已过期的占用），
+  排队批次随后自动恢复开跑，连接上限依然生效。
+
 ## 启动
 
 ```bash
@@ -89,7 +103,7 @@ API 网关 `http://127.0.0.1:18261`。直接后端端口为 `19261`，数据库�
 - `backend/src/domain/` 包含业务规格、输入、样本和机制实现。
 - `backend/src/routes/`、`services/`、`repositories/` 对应接口、执行和存取。
 - `backend/src/models.py` 定义用户、批次、任务、运行证据与审计表。
-- `backend/src/constants.py` 和 OpenAPI 定义角色与运行状态。任务状态依次为 queued、running、succeeded 或 failed。
+- `backend/src/constants.py` 和 OpenAPI 定义角色与运行状态。任务状态依次为 queued、running、succeeded、failed 或 timed_out（超时）。
 - `.env.example` 包含回环端口、数据库驱动、Redis 地址、JWT 与 seed 配置。
 - 开发时可以用 `docker compose up -d --build backend worker` 单独迭代 Python 服务。BI 或其他下游可读取导出的 JSON。
 - 停止并清除本次演示数据使用 `docker compose down -v --remove-orphans`。

@@ -33,6 +33,17 @@ runs = Table(
     Column("lease_at_ms", BigInteger),
     Column("error", Text),
     Index("runs_claim_order", "status", "created_at_ms"),
+    Index("runs_status_lease", "status", "lease_at_ms"),
+)
+# 并发名额台账：固定 MAX_CONCURRENT_RUNS 个名额行，建表即预置。
+# 每个名额行被某个运行中批次占用（run_id 非空）或空闲（run_id 为空）。
+# 名额行本身始终存在，认领时只做 SELECT ... FOR UPDATE，杜绝
+# “先 INSERT 再加锁”导致的 S→X 锁升级死锁。
+slot_holders = Table(
+    "run_slot_holders", metadata,
+    Column("slot_no", Integer, primary_key=True),
+    Column("run_id", String(36), ForeignKey("runs.id"), nullable=True),
+    Column("claimed_at_ms", BigInteger),
 )
 results = Table(
     "run_evidence", metadata,

@@ -42,6 +42,8 @@ def detail(run_id: UUID):
 @router.get("/{run_id}/export", dependencies=[Depends(actor)])
 def export(run_id: UUID):
     run = require_run(run_id)
+    if run["status"] == Status.TIMED_OUT:
+        raise HTTPException(409, "Timed-out trials produce no index advice and have no evidence export")
     if run["status"] != Status.SUCCEEDED:
         raise HTTPException(409, "Evidence is available after successful execution")
     return Response(

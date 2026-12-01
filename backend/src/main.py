@@ -10,12 +10,15 @@ from src.database import engine
 from src.domain.spec import TITLE
 from src.http_support import database_error, request_metadata
 from src.models import metadata
+from src.repositories.slots import seed_slots
 from src.routes import auth, batches, runs, system
 
 
 @asynccontextmanager
 async def lifespan(_app):
     metadata.create_all(engine)
+    with engine.begin() as connection:
+        seed_slots(connection)
     if SEED_DEMO:
         try:
             seed()
